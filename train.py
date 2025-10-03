@@ -66,6 +66,7 @@ def train(manager):
     iter_max = len(manager.dataloaders['train'])
 
     with tqdm(total=iter_max) as t:
+        print_str = ""
         for i, data_batch in enumerate(manager.dataloaders['train']):
 
             # move to GPU if available

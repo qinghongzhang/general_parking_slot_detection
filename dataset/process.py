@@ -1,5 +1,5 @@
 """Defines related function to process defined data structure."""
-import imp
+# import imp
 import math
 import numpy as np
 import torch

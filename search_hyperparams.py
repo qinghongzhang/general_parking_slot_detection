@@ -87,7 +87,7 @@ def experiment():
 
     if args.id == 1:
         exp_name = "parking_slot_detection"
-        start_id = 202
+        start_id = 203
         session_name = f'{start_id}'  # tmux session name, need pre-create
         param_pool_dict = collections.OrderedDict()
         device_used = collections.OrderedDict()
@@ -107,7 +107,7 @@ def experiment():
         yolo_depth = 1/3
         # param_pool_dict['dwconv'] = [True]
         # device_used = ['3'] * 4
-        device_used = ['4']
+        device_used = ['0']
         param_pool_dict["fix_expand"] = [True]
         param_pool_dict["save_every_epoch"] = [False]
         # ########################################################
