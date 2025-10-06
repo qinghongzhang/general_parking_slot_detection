@@ -1,6 +1,7 @@
 {
     "project_name": "AutoParking",
-    "data_dir": "/home/data/lwb/data/ParkingSlot",
+    "data_dir": "D:\\Education\\Graduate\\Parking-Dtection\\GPSD\\gpsd_datasets",
+    "use_tmux": false,
     "train_data_ratio": [
         [
             "public",

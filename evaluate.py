@@ -420,7 +420,7 @@ def run_all_exps(eid, threshold, val_data_save):
     args.data_dir = f'/home/data/lwb/data/ParkingSlot'
     if platform.system() == 'Windows': # Linux
         args.data_dir = r'D:\dataset\pairable_parking_slot'
-        args.data_dir = r'D:\dataset\ParkingSlot\padding'
+        args.data_dir = r"D:\\Education\\Graduate\\Parking-Dtection\\GPSD\\gpsd_datasets"
         args.num_workers_eval = 1
     base_path = os.path.join(os.getcwd(), 'experiments',
                              'parking_slot_detection')

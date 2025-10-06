@@ -6,7 +6,7 @@ import itertools
 import os
 import sys
 import shutil
-
+import subprocess
 from common import utils
 from experiment_dispatcher import dispatcher, tmux
 
@@ -25,6 +25,7 @@ def launch_training_job(exp_dir,
                         device_used,
                         params,
                         start_id=0):
+
     # Partition tmux windows automatically
     tmux_ops = tmux.TmuxOps()
     # Combining hyper-parameters and experiment ID automatically
@@ -70,12 +71,43 @@ def launch_training_job(exp_dir,
             print("run task serially! ")
         else:
             print("run task parallelly! ")
+    print(f'------------------------------------params["use_tmux"]= {params.dict["use_tmux"]}')
+    if (params.dict["use_tmux"]):
+        tmux_ops.run_task(exp_cmds,
+                        task_name=exp_name,
+                        session_name=session_name,
+                        if_serial=if_serial)
+    else:
+        execute_commands(exp_cmds)
 
-    tmux_ops.run_task(exp_cmds,
-                      task_name=exp_name,
-                      session_name=session_name,
-                      if_serial=if_serial)
-
+def execute_commands(commands):
+    """执行命令列表中的所有训练命令"""
+    for cmd in commands:
+        print(f"开始执行命令: {cmd}")
+        try:
+            # 执行命令并实时输出日志
+            process = subprocess.Popen(
+                cmd,  # 直接使用字符串命令（因为已包含所有参数）
+                shell=True,  # 必须设置shell=True，否则无法解析完整命令字符串
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1  # 行缓冲，实时输出
+            )
+            
+            # 实时打印命令输出
+            for line in process.stdout:
+                print(line.strip())  # 打印每行输出
+            
+            # 等待命令执行完成并获取返回码
+            process.wait()
+            if process.returncode == 0:
+                print(f"命令执行成功: {cmd}\n")
+            else:
+                print(f"命令执行失败（返回码: {process.returncode}）: {cmd}\n")
+                
+        except Exception as e:
+            print(f"命令执行出错: {str(e)}，命令: {cmd}\n")
 
 def experiment():
     # Load the "reference" parameters from parent_dir json file
@@ -108,6 +140,7 @@ def experiment():
         # param_pool_dict['dwconv'] = [True]
         # device_used = ['3'] * 4
         device_used = ['0']
+        # device_used = []
         param_pool_dict["fix_expand"] = [True]
         param_pool_dict["save_every_epoch"] = [False]
         # ########################################################
