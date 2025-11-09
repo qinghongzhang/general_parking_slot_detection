@@ -547,7 +547,7 @@ def fetch_dataloader(params):
             pin_memory=params.cuda,
             collate_fn=collate_fn,
             drop_last=True,
-            prefetch_factor=3,
+            prefetch_factor=None,
         )
         dataloaders["train"] = train_dl
 
@@ -561,7 +561,7 @@ def fetch_dataloader(params):
                 num_workers=params.num_workers_eval,
                 pin_memory=params.cuda,
                 collate_fn=collate_fn,
-                prefetch_factor=3,
+                prefetch_factor=None,
             )
         else:
             dl = None

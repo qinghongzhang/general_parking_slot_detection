@@ -48,7 +48,7 @@
     "num_epochs": 1001,
     "eval_freq": 1,
     "save_summary_steps": 100,
-    "num_workers": 4,
+    "num_workers": 0,
     "num_workers_eval": 4,
     "gpu_used": "0",
     "input_channel_size": 3,

@@ -429,7 +429,7 @@ def run_all_exps(eid, threshold, val_data_save):
     args.restore_file = 'yolox_single_scale_test_model_best.pth'
     # args.restore_file = 'yolox_single_scale_model_latest.pth'
     args.eval_batch_size = 64
-    args.gpu_used = '4'
+    args.gpu_used = '0'
     # args.val_data_ratio = [["seoul", 0], ["tongji", 1]]
     # args.val_data_ratio = [["seoul", 1], ["tongji", 0]]
     # args.val_data_ratio = [["seoul", 0], ["tongji", 0], ["avm", 1]]
@@ -557,10 +557,10 @@ if __name__ == '__main__':
     for i in range(1):
         # run_all_exps(i, threshold, val_data_save)
         # run_all_exps(198, threshold, val_data_save)
-        run_all_exps(202, threshold, val_data_save)
+        run_all_exps(203, threshold, val_data_save)
         # run_all_exps(73, threshold, val_data_save)
         # run_all_exps(173, threshold, val_data_save)
         # run_all_exps(184, threshold, val_data_save)
 
-    with open("experiments/result_all_exps_v2.json", "w") as f:
+    with open("experiments/result_al3_exps_v2.json", "w") as f:
         f.write(json.dumps(result_all_exps, indent=4))

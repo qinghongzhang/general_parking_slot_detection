@@ -148,7 +148,7 @@ def train_and_evaluate(manager):
 
 if __name__ == '__main__':
     '''
-    python train.py --gpu_used 4 --model_dir experiments/parking_slot_detection/exp_181 --exp_name parking_slot_detection_exp_181 --tb_path experiments/parking_slot_detection/tf_log/
+    python train.py --gpu_used 0 --model_dir experiments\\parking_slot_detection\\exp_203 --exp_name parking_slot_detection_exp_203 --tb_path experiments\\parking_slot_detection\\tf_log
     
     '''
     # Load the parameters from json file

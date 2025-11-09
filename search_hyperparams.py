@@ -92,7 +92,9 @@ def execute_commands(commands):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                bufsize=1  # 行缓冲，实时输出
+                bufsize=1,  # 行缓冲，实时输出
+                encoding = 'utf-8',  # 明确使用utf-8编码
+                errors = 'replace'  # 遇到无法解码的字符时用�替换，避免崩溃
             )
             
             # 实时打印命令输出
