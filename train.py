@@ -271,8 +271,8 @@ if __name__ == '__main__':
                 {split_line}
                 Input  shape: {tuple(input.shape[1:])}
                 Output shape: {tuple(output.shape[1:])}
-                Flops: {flops / 1e6:.1f} M
-                Params: {parameters / 1e6:.1f} M
+                Flops: {flops / 1e6:.4f} M
+                Params: {parameters / 1e6:.4f} M
                 {split_line}'''
     logger.info(prt_model_info)
 
