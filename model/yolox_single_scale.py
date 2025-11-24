@@ -8,7 +8,7 @@ from model.utils import CSPDarknet as dark
 from model.utils import CSPDarknet
 from model.lightnet import light
 from model.lightres import lightres
-from model.attention import CBAMAttention, CSPLayerWithAttention
+from model.attention import CBAMAttention, CSPLayerWithAttention, EMAAttention
 
 
 class YOLOX(nn.Module):
@@ -55,7 +55,7 @@ class YOLOPAFPN(nn.Module):
         act="silu",
         expand_ratio=0.5,
         use_cam=False,
-        attention_type='cbam',
+        attention_type='ema',  # 将默认注意力类型改为'ema'
         use_backbone_attention=False,  # 独立控制backbone注意力机制
         use_neck_attention=False,      # 独立控制neck注意力机制
     ):
@@ -91,20 +91,30 @@ class YOLOPAFPN(nn.Module):
         
         # 在__init__中初始化CBAM注意力模块，而不是在forward中动态创建
         # 这样thop.profile才能正确计算参数
-        if self.use_backbone_attention and self.attention_type == 'cbam':
+        if self.use_backbone_attention:
             # 根据配置的in_channels初始化注意力模块
             scaled_channels = [int(c * width) for c in in_channels]
-            self.cbam_x2 = CBAMAttention(scaled_channels[0])  # 对应dark3输出
-            self.cbam_x1 = CBAMAttention(scaled_channels[1])  # 对应dark4输出
-            self.cbam_x0 = CBAMAttention(scaled_channels[2])  # 对应dark5输出
+            if self.attention_type == 'cbam':
+                self.cbam_x2 = CBAMAttention(scaled_channels[0])  # 对应dark3输出
+                self.cbam_x1 = CBAMAttention(scaled_channels[1])  # 对应dark4输出
+                self.cbam_x0 = CBAMAttention(scaled_channels[2])  # 对应dark5输出
+            elif self.attention_type == 'ema':
+                self.ema_x2 = EMAAttention(scaled_channels[0])  # 对应dark3输出
+                self.ema_x1 = EMAAttention(scaled_channels[1])  # 对应dark4输出
+                self.ema_x0 = EMAAttention(scaled_channels[2])  # 对应dark5输出
         self.use_neck_attention = use_neck_attention
         Conv = DWConv if depthwise else BaseConv
         
-        # 添加CBAM注意力模块到backbone输出
-        if self.use_backbone_attention and self.attention_type == 'cbam':
-            self.cbam_x2 = CBAMAttention(int(in_channels[0] * width))
-            self.cbam_x1 = CBAMAttention(int(in_channels[1] * width))
-            self.cbam_x0 = CBAMAttention(int(in_channels[2] * width))
+        # 添加注意力模块到backbone输出
+        if self.use_backbone_attention:
+            if self.attention_type == 'cbam':
+                self.cbam_x2 = CBAMAttention(int(in_channels[0] * width))
+                self.cbam_x1 = CBAMAttention(int(in_channels[1] * width))
+                self.cbam_x0 = CBAMAttention(int(in_channels[2] * width))
+            elif self.attention_type == 'ema':
+                self.ema_x2 = EMAAttention(int(in_channels[0] * width))
+                self.ema_x1 = EMAAttention(int(in_channels[1] * width))
+                self.ema_x0 = EMAAttention(int(in_channels[2] * width))
 
         if params.upsample_type == 'bilinear': # SNPE 不支持 nearest
             self.upsample = nn.UpsamplingBilinear2d(scale_factor=2)
@@ -116,7 +126,7 @@ class YOLOPAFPN(nn.Module):
                                       1,
                                       1,
                                       act=act)
-        if self.use_neck_attention and self.attention_type == 'cbam':
+        if self.use_neck_attention:
             self.C3_p4 = CSPLayerWithAttention(
                 int(2 * in_channels[1] * width),
                 int(in_channels[1] * width),
@@ -143,7 +153,7 @@ class YOLOPAFPN(nn.Module):
                                      1,
                                      1,
                                      act=act)
-        if self.use_neck_attention and self.attention_type == 'cbam':
+        if self.use_neck_attention:
             self.C3_p3 = CSPLayerWithAttention(
                 int(2 * in_channels[0] * width),
                 int(in_channels[0] * width),
@@ -167,11 +177,11 @@ class YOLOPAFPN(nn.Module):
 
         # bottom-up conv
         self.bu_conv2 = Conv(int(in_channels[0] * width),
-                             int(in_channels[0] * width),
-                             3,
-                             2,
-                             act=act)
-        if self.use_neck_attention and self.attention_type == 'cbam':
+                              int(in_channels[0] * width),
+                              3,
+                              2,
+                              act=act)
+        if self.use_neck_attention:
             self.C3_n3 = CSPLayerWithAttention(
                 int(2 * in_channels[0] * width),
                 int(in_channels[1] * width),
@@ -195,11 +205,11 @@ class YOLOPAFPN(nn.Module):
 
         # bottom-up conv
         self.bu_conv1 = Conv(int(in_channels[1] * width),
-                             int(in_channels[1] * width),
-                             3,
-                             2,
-                             act=act)
-        if self.use_neck_attention and self.attention_type == 'cbam':
+                              int(in_channels[1] * width),
+                              3,
+                              2,
+                              act=act)
+        if self.use_neck_attention:
             self.C3_n4 = CSPLayerWithAttention(
                 int(2 * in_channels[1] * width),
                 int(in_channels[2] * width),
@@ -238,11 +248,17 @@ class YOLOPAFPN(nn.Module):
         [x2, x1, x0] = features
         
         # 对backbone输出应用注意力机制
-        if self.use_backbone_attention and self.attention_type == 'cbam':
-            # 应用已初始化的注意力模块
-            x2 = self.cbam_x2(x2)
-            x1 = self.cbam_x1(x1)
-            x0 = self.cbam_x0(x0)
+        if self.use_backbone_attention:
+            if self.attention_type == 'cbam':
+                # 应用已初始化的注意力模块
+                x2 = self.cbam_x2(x2)
+                x1 = self.cbam_x1(x1)
+                x0 = self.cbam_x0(x0)
+            elif self.attention_type == 'ema':
+                # 应用已初始化的EMA注意力模块
+                x2 = self.ema_x2(x2)
+                x1 = self.ema_x1(x1)
+                x0 = self.ema_x0(x0)
 
         fpn_out0 = self.lateral_conv0(x0)  # 1024->512/32
         f_out0 = self.upsample(fpn_out0)  # 512/16
@@ -277,7 +293,7 @@ class YOLOXHead(nn.Module):
         act="silu",
         depthwise=False,
         use_cam=False,
-        attention_type='cbam',
+        attention_type='ema',  # 将默认注意力类型改为'ema'
         use_head_attention=False,      # 独立控制head注意力机制
         use_cls_attention=False,       # 独立控制分类分支注意力机制
         use_reg_attention=False,       # 独立控制回归分支注意力机制
@@ -307,11 +323,17 @@ class YOLOXHead(nn.Module):
         self.cls_attention = None
         self.reg_attention = None
         # 如果use_head_attention为True，或者use_cls_attention为True，则添加分类分支注意力
-        if (self.use_head_attention or self.use_cls_attention) and self.attention_type == 'cbam':
-            self.cls_attention = CBAMAttention(int(256 * head_width))
+        if (self.use_head_attention or self.use_cls_attention):
+            if self.attention_type == 'cbam':
+                self.cls_attention = CBAMAttention(int(256 * head_width))
+            elif self.attention_type == 'ema':
+                self.cls_attention = EMAAttention(int(256 * head_width))
         # 如果use_head_attention为True，或者use_reg_attention为True，则添加回归分支注意力
-        if (self.use_head_attention or self.use_reg_attention) and self.attention_type == 'cbam':
-            self.reg_attention = CBAMAttention(int(256 * head_width))
+        if (self.use_head_attention or self.use_reg_attention):
+            if self.attention_type == 'cbam':
+                self.reg_attention = CBAMAttention(int(256 * head_width))
+            elif self.attention_type == 'ema':
+                self.reg_attention = EMAAttention(int(256 * head_width))
 
         self.cls_convs = nn.Sequential(*[
             Conv(
@@ -430,6 +452,8 @@ class YOLOXHead(nn.Module):
                 if self.attention_type == 'cbam':
                     # 确保在当前设备上创建注意力模块（自动匹配特征图所在设备）
                     self.cls_attention = CBAMAttention(cls_feat.shape[1]).to(cls_feat.device)
+                elif self.attention_type == 'ema':
+                    self.cls_attention = EMAAttention(cls_feat.shape[1]).to(cls_feat.device)
             
             if hasattr(self, 'cls_attention') and self.cls_attention is not None:
                 cls_feat = self.cls_attention(cls_feat)
@@ -445,6 +469,8 @@ class YOLOXHead(nn.Module):
                 if self.attention_type == 'cbam':
                     # 确保在当前设备上创建注意力模块（自动匹配特征图所在设备）
                     self.reg_attention = CBAMAttention(reg_feat.shape[1]).to(reg_feat.device)
+                elif self.attention_type == 'ema':
+                    self.reg_attention = EMAAttention(reg_feat.shape[1]).to(reg_feat.device)
             
             if hasattr(self, 'reg_attention') and self.reg_attention is not None:
                 reg_feat = self.reg_attention(reg_feat)
@@ -483,7 +509,7 @@ def get_model(params):
     
     全局开关：
     - params.use_cam: 是否启用注意力机制，设置为True后可通过组件级开关控制具体应用位置
-    - params.attention_type: 注意力机制类型，目前支持'cbam'
+    - params.attention_type: 注意力机制类型，目前支持'cbam'和'ema'
     
     组件级开关：
     - params.use_backbone_attention: 是否在backbone部分使用注意力机制
@@ -519,7 +545,7 @@ def get_model(params):
     # 从params中获取注意力机制配置参数，如果没有则使用默认值
     # 注意：如果use_cam=True但没有设置组件级开关，组件级开关默认为False
     params.use_cam = getattr(params, 'use_cam', False)
-    params.attention_type = getattr(params, 'attention_type', 'cbam')
+    params.attention_type = getattr(params, 'attention_type', 'ema')  # 将默认注意力类型改为'ema'
     # 组件级注意力开关，可独立控制
     params.use_backbone_attention = getattr(params, 'use_backbone_attention', False)
     params.use_neck_attention = getattr(params, 'use_neck_attention', False)
@@ -527,15 +553,27 @@ def get_model(params):
     params.use_cls_attention = getattr(params, 'use_cls_attention', False)
     params.use_reg_attention = getattr(params, 'use_reg_attention', False)
     
-    # 如果用户设置了全局开关use_cam=True但没有设置组件级开关，
-    # 这里添加注释说明需要显式设置组件级开关，否则不会创建注意力模块
-    # 例如：params.use_head_attention = True, params.use_cls_attention = True
-    params.use_cam = True
-    params.use_backbone_attention = False
-    params.use_neck_attention = False
-    params.use_head_attention = True
-    params.use_cls_attention = True
-    params.use_reg_attention = True
+    # 以下是硬编码配置示例，仅供参考
+    # 实际使用时，应该在调用get_model之前，通过传入的params对象配置注意力参数
+    # 这样可以根据不同的实验需求灵活调整注意力的使用位置
+    # 例如：
+    # 在train.py或其他调用get_model的地方：
+    # params.use_cam = True                # 启用注意力机制
+    # params.use_cls_attention = True      # 在分类分支使用注意力
+    # params.use_backbone_attention = True # 在backbone使用注意力
+    # 
+    # 如果需要使用默认配置，可以直接调用get_model(params)
+    # 默认情况下，所有注意力开关都是False，需要显式启用
+    # params.use_cam = getattr(params, 'use_cam', False)
+    # params.attention_type = getattr(params, 'attention_type', 'ema')  # 默认使用ema注意力
+    
+    # 为了演示如何启用注意力，这里可以取消注释下面的配置
+    # params.use_cam = True
+    # params.use_backbone_attention = False
+    # params.use_neck_attention = False
+    # params.use_head_attention = True
+    # params.use_cls_attention = True
+    # params.use_reg_attention = True
     
     # 确保在初始化时正确传递注意力相关参数
     backbone = YOLOPAFPN(params,
@@ -547,7 +585,7 @@ def get_model(params):
                          depthwise=params.dwconv,
                          expand_ratio=params.expand_ratio,
                          use_cam=params.use_cam,
-                         attention_type='cbam',  # 显式设置为'cbam'
+                         attention_type=params.attention_type,  # 使用params中配置的注意力类型
                          use_backbone_attention=params.use_backbone_attention,
                          use_neck_attention=params.use_neck_attention)
     head = YOLOXHead(params,
@@ -558,7 +596,7 @@ def get_model(params):
                      act=params.yolo_act,
                      depthwise=params.dwconv,
                      use_cam=params.use_cam,
-                     attention_type='cbam',  # 显式设置为'cbam'
+                     attention_type=params.attention_type,  # 使用params中配置的注意力类型
                      use_head_attention=params.use_head_attention,
                      use_cls_attention=params.use_cls_attention,
                      use_reg_attention=params.use_reg_attention)

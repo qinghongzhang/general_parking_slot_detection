@@ -126,6 +126,7 @@ def experiment():
         param_pool_dict = collections.OrderedDict()
         device_used = collections.OrderedDict()
         param_pool_dict['net_type'] = ['yolox_single_scale']
+        # param_pool_dict['net_type'] = ['psdet']
         # param_pool_dict['upsample_type'] = ['bilinear']
         n_gpus = 1
         param_pool_dict['train_batch_size'] = [64*n_gpus]

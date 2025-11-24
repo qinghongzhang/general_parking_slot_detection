@@ -416,8 +416,8 @@ def run_all_exps(eid, threshold, val_data_save):
     # Load the parameters
     args = parser.parse_args()
 
-    args.data_dir = f'/home/data/lwb/pairable_parking_slot'
-    args.data_dir = f'/home/data/lwb/data/ParkingSlot'
+    args.data_dir = f'/root/GPSD/ParkingSlot'
+    args.data_dir = f'/root/GPSD/ParkingSlot'
     if platform.system() == 'Windows': # Linux
         args.data_dir = r'D:\dataset\pairable_parking_slot'
         args.data_dir = r"D:\\Education\\Graduate\\Parking-Dtection\\GPSD\\gpsd_datasets"
@@ -511,8 +511,8 @@ def run_all_exps(eid, threshold, val_data_save):
                 {split_line}
                 Input  shape: {tuple(input.shape[1:])}
                 Output shape: {tuple(output.shape[1:])}
-                Flops: {flops / 1e6:.1f} M
-                Params: {parameters / 1e6:.1f} M
+                Flops: {flops / 1e6:.4f} M
+                Params: {parameters / 1e6:.4f} M
                 {split_line}'''
     logger.info(prt_model_info)
     logger.info(f"exp_id: {params.exp_id}")
