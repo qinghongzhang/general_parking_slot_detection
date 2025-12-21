@@ -58,16 +58,19 @@ class YOLOPAFPN(nn.Module):
         attention_type='ema',  # 将默认注意力类型改为'ema'
         use_backbone_attention=False,  # 独立控制backbone注意力机制
         use_neck_attention=False,      # 独立控制neck注意力机制
+        use_lsconv=True,  # 添加use_lsconv参数
     ):
         super().__init__()
         model_type = params.model_type
         fix_expand = params.fix_expand
         self.is_deploy = params.is_BNC
+        self.use_lsconv = use_lsconv  # 保存use_lsconv参数
 
         if model_type in ['dark', 'default']:
             self.backbone = dark(in_dim, depth, width,
-                                 depthwise=depthwise, act=act)
-	# self.backbone = CSPDarknet(in_dim, depth, width,
+                                  depthwise=depthwise, act=act,
+                                  use_lsconv=self.use_lsconv)  # 传递use_lsconv参数
+ 	# self.backbone = CSPDarknet(in_dim, depth, width,
             #                      depthwise=depthwise, act=act)
         elif model_type == 'van':
             self.backbone = van(width, in_chans=in_dim)
@@ -146,6 +149,7 @@ class YOLOPAFPN(nn.Module):
                 expansion=expand_ratio,
                 depthwise=depthwise,
                 act=act,
+                use_lsconv=self.use_lsconv  # 传递use_lsconv参数
             )  # cat
 
         self.reduce_conv1 = BaseConv(int(in_channels[1] * width),
@@ -173,6 +177,7 @@ class YOLOPAFPN(nn.Module):
                 expansion=1 if depthwise or fix_expand else expand_ratio,
                 depthwise=depthwise,
                 act=act,
+                use_lsconv=self.use_lsconv  # 传递use_lsconv参数
             )
 
         # bottom-up conv
@@ -201,6 +206,7 @@ class YOLOPAFPN(nn.Module):
                 expansion=expand_ratio,
                 depthwise=depthwise,
                 act=act,
+                use_lsconv=self.use_lsconv  # 传递use_lsconv参数
             )
 
         # bottom-up conv
@@ -229,6 +235,7 @@ class YOLOPAFPN(nn.Module):
                 expansion=expand_ratio,
                 depthwise=depthwise,
                 act=act,
+                use_lsconv=self.use_lsconv  # 传递use_lsconv参数
             )
 
     def forward(self, input):
@@ -552,6 +559,7 @@ def get_model(params):
     params.use_head_attention = getattr(params, 'use_head_attention', False)
     params.use_cls_attention = getattr(params, 'use_cls_attention', False)
     params.use_reg_attention = getattr(params, 'use_reg_attention', False)
+    params.use_lsconv = getattr(params, 'use_lsconv', False)  # 添加use_lsconv参数处理
     
     # 以下是硬编码配置示例，仅供参考
     # 实际使用时，应该在调用get_model之前，通过传入的params对象配置注意力参数
@@ -587,7 +595,8 @@ def get_model(params):
                          use_cam=params.use_cam,
                          attention_type=params.attention_type,  # 使用params中配置的注意力类型
                          use_backbone_attention=params.use_backbone_attention,
-                         use_neck_attention=params.use_neck_attention)
+                         use_neck_attention=params.use_neck_attention,
+                         use_lsconv=params.use_lsconv)  # 传递use_lsconv参数
     head = YOLOXHead(params,
                      params.yolox_params['num_classes'],
                      in_channels=params.in_channels,

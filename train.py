@@ -260,17 +260,19 @@ if __name__ == '__main__':
 
     # 配置EMA注意力机制参数
     # 全局开关：启用注意力机制
-    params.use_cam = True
+    params.use_cam = False
     # 组件级开关：根据需要选择启用的位置
     params.use_backbone_attention = False    # 不在backbone使用注意力
-    params.use_neck_attention = True     # 不在neck使用注意力
-    params.use_head_attention = True       # 在head部分使用注意力
+    params.use_neck_attention = False     # 不在neck使用注意力
+    params.use_head_attention = False       # 在head部分使用注意力
     # Head内部分支开关
-    params.use_cls_attention = True        # 在分类分支使用注意力
-    params.use_reg_attention = True        # 在回归分支使用注意力
+    params.use_cls_attention = False        # 在分类分支使用注意力
+    params.use_reg_attention = False        # 在回归分支使用注意力
     # 注意力类型：默认已经是'ema'，如果需要可以显式设置
-    params.attention_type = 'ema'
+    params.attention_type = 'cbam'
     
+    # 启用LSConv模块
+    params.use_lsconv = True  # 设置为True以启用LSConv
     # model
     model = net.fetch_net(params)
 
@@ -328,3 +330,4 @@ if __name__ == '__main__':
     logger.info("Starting training for {} epoch(s)".format(params.num_epochs))
 
     train_and_evaluate(manager)
+

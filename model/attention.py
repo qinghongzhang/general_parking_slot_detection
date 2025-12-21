@@ -5,8 +5,7 @@ import torch.nn.functional as F
 import math
 
 # 从utils.py导入Bottleneck类
-from .utils import Bottleneck
-
+from .utils import Bottleneck, BaseConv, get_activation, LSConv
 
 class SEAttention(nn.Module):
     """Squeeze-and-Excitation注意力机制"""
@@ -176,34 +175,23 @@ class BottleneckWithAttention(nn.Module):
 
 
 class CSPLayerWithAttention(nn.Module):
-    """带注意力机制的CSPLayer模块"""
+    """CSPLayer模块，带有注意力机制"""
     def __init__(self,
                  in_channels,
                  out_channels,
-                 depth=1,
+                 depth=1,  # 恢复为depth参数，与原始代码一致
                  shortcut=True,
                  expansion=0.5,
                  depthwise=False,
                  act="silu",
                  norm='bn',
-                 attention_type=None):  # attention_type: 'se', 'cbam', 'eca', 'deformable', 'focused_linear', 'gfm'
+                 attention_type=None,
+                 use_lsconv=False):  # 添加use_lsconv参数
         super().__init__()
-        hidden_channels = int(out_channels * expansion)  # hidden channels
-        
-        from .utils import BaseConv
-        
-        self.conv1 = BaseConv(in_channels,
-                              hidden_channels,
-                              1,
-                              stride=1,
-                              act=act,
-                              norm=norm)
-        self.conv2 = BaseConv(in_channels,
-                              hidden_channels,
-                              1,
-                              stride=1,
-                              act=act,
-                              norm=norm)
+        hidden_channels = int(out_channels * expansion)
+        self.conv1 = BaseConv(in_channels, hidden_channels, 1, stride=1, act=act, norm=norm)
+        self.conv2 = BaseConv(in_channels, hidden_channels, 1, stride=1, act=act, norm=norm)
+        self.conv3 = BaseConv(2 * hidden_channels, out_channels, 1, stride=1, act=act, norm=norm)
         
         # 使用普通Bottleneck，避免在每个Bottleneck中都使用注意力机制
         module_list = []
@@ -215,16 +203,10 @@ class CSPLayerWithAttention(nn.Module):
                 1.0,
                 depthwise,
                 act=act,
-                norm=norm
+                norm=norm,
+                use_lsconv=use_lsconv  # 传递use_lsconv参数
             ))
         self.m = nn.Sequential(*module_list)
-        
-        self.conv3 = BaseConv(2 * hidden_channels,
-                              out_channels,
-                              1,
-                              stride=1,
-                              act=act,
-                              norm=norm)
         
         # 在CSPLayer输出后添加注意力模块
         self.attention = None
@@ -242,7 +224,7 @@ class CSPLayerWithAttention(nn.Module):
             self.attention = GFM(out_channels)
         elif attention_type == 'ema':
             self.attention = EMAAttention(out_channels)
-        
+
     def forward(self, x):
         x_1 = self.conv1(x)
         x_1 = self.m(x_1)

@@ -144,10 +144,12 @@ class CSPDarknet(nn.Module):
                  out_features=("dark3", "dark4", "dark5"),
                  depthwise=False,
                  act="silu",
-                 norm='bn'):
+                 norm='bn',
+                 use_lsconv=False):
         super().__init__()
         assert out_features, "please provide output features of Darknet"
         self.out_features = out_features
+        self.use_lsconv = use_lsconv  # 保存use_lsconv参数
         Conv = DWConv if depthwise else BaseConv
 
         base_channels = int(wid_mul * 64)  # 64
@@ -164,7 +166,9 @@ class CSPDarknet(nn.Module):
                      depth=base_depth,
                      depthwise=depthwise,
                      act=act,
-                     norm=norm),
+                     norm=norm,
+                     use_lsconv=self.use_lsconv  # 传递use_lsconv参数
+                     ),
         )
 
         # dark3
@@ -180,7 +184,9 @@ class CSPDarknet(nn.Module):
                      depth=base_depth * 3,
                      depthwise=depthwise,
                      act=act,
-                     norm=norm),
+                     norm=norm,
+                     use_lsconv=self.use_lsconv  # 传递use_lsconv参数
+                     ),
         )
 
         # dark4
@@ -196,7 +202,9 @@ class CSPDarknet(nn.Module):
                      depth=base_depth * 3,
                      depthwise=depthwise,
                      act=act,
-                     norm=norm),
+                     norm=norm,
+                     use_lsconv=self.use_lsconv  # 传递use_lsconv参数
+                     ),
         )
 
         # dark5
@@ -217,7 +225,9 @@ class CSPDarknet(nn.Module):
                      shortcut=False,
                      depthwise=depthwise,
                      act=act,
-                     norm=norm),
+                     norm=norm,
+                     use_lsconv=self.use_lsconv  # 传递use_lsconv参数
+                     ),
         )
 
     def forward(self, x):
@@ -306,8 +316,8 @@ class DWConv(nn.Module):
         super().__init__()
         self.dconv = BaseConv(in_channels,
                               in_channels,
-                              ksize=ksize,
-                              stride=stride,
+                              ksize,
+                              stride,
                               groups=in_channels,
                               act=act,
                               norm=norm)
@@ -324,6 +334,63 @@ class DWConv(nn.Module):
         return self.pconv(x)
 
 
+class LSConv(nn.Module):
+    """Large-Small Convolution (LSConv) from LSNet, CVPR 2025
+    核心设计: 大核感知(LKP) + 小核聚合(SKA)
+    - LKP: 7×7深度可分离卷积捕捉全局上下文
+    - SKA: 3×3卷积聚合局部细节
+    """
+    def __init__(self,
+                 in_channels,
+                 out_channels,
+                 act="silu",
+                 norm='bn'):
+        super().__init__()
+        
+        # 1. 大核感知 (Large Kernel Perception)
+        # 使用7×7深度可分离卷积捕捉全局上下文
+        self.lkp_dw = BaseConv(in_channels,
+                              in_channels,
+                              ksize=7,
+                              stride=1,
+                              groups=in_channels,
+                              act=act,
+                              norm=norm)
+        self.lkp_pw = BaseConv(in_channels,
+                              in_channels,
+                              ksize=1,
+                              stride=1,
+                              act=act,
+                              norm=norm)
+        
+        # 2. 小核聚合 (Small Kernel Aggregation)
+        # 使用3×3卷积聚合局部细节
+        self.ska = BaseConv(in_channels,
+                           out_channels,
+                           ksize=3,
+                           stride=1,
+                           act=act,
+                           norm=norm)
+        
+        # 3. 残差连接
+        self.use_residual = (in_channels == out_channels)
+
+    def forward(self, x):
+        residual = x
+        
+        # 大核感知
+        x = self.lkp_dw(x)
+        x = self.lkp_pw(x)
+        
+        # 小核聚合
+        x = self.ska(x)
+        
+        # 残差连接
+        if self.use_residual:
+            x = x + residual
+        
+        return x
+
 class Bottleneck(nn.Module):
     # Standard bottleneck
     def __init__(self,
@@ -333,7 +400,8 @@ class Bottleneck(nn.Module):
                  expansion=0.5,
                  depthwise=False,
                  act="silu",
-                 norm='bn'):
+                 norm='bn',
+                 use_lsconv=False):  # 添加use_lsconv参数
         super().__init__()
         hidden_channels = int(out_channels * expansion)
         Conv = DWConv if depthwise else BaseConv
@@ -343,12 +411,19 @@ class Bottleneck(nn.Module):
                               stride=1,
                               act=act,
                               norm=norm)
-        self.conv2 = Conv(hidden_channels,
-                          out_channels,
-                          3,
-                          stride=1,
-                          act=act,
-                          norm=norm)
+        # 根据use_lsconv参数选择使用LSConv还是普通卷积
+        if use_lsconv:
+            self.conv2 = LSConv(hidden_channels,
+                               out_channels,
+                               act=act,
+                               norm=norm)
+        else:
+            self.conv2 = Conv(hidden_channels,
+                             out_channels,
+                             3,
+                             stride=1,
+                             act=act,
+                             norm=norm)
         self.use_add = shortcut and in_channels == out_channels
 
     def forward(self, x):
@@ -427,7 +502,8 @@ class CSPLayer(nn.Module):
                  expansion=0.5,
                  depthwise=False,
                  act="silu",
-                 norm='bn'):
+                 norm='bn',
+                 use_lsconv=False):  # 添加use_lsconv参数
         """
         Args:
             in_channels (int): input channels.
@@ -462,7 +538,8 @@ class CSPLayer(nn.Module):
                        1.0,
                        depthwise,
                        act=act,
-                       norm=norm) for _ in range(depth)
+                       norm=norm,
+                       use_lsconv=use_lsconv) for _ in range(depth)  # 传递use_lsconv参数
         ]
         self.m = nn.Sequential(*module_list)
 
@@ -529,3 +606,8 @@ def get_grid(batch_size, h, w, start=0):
     grid[:, :
          2, :, :] = grid[:, :2, :, :] + start  # add the coordinate of left top
     return grid
+
+from .attention import (SEAttention, ChannelAttention, SpatialAttention, CBAMAttention, 
+                         ECAAttention, CAFAttention, BottleneckWithAttention, 
+                         CSPLayerWithAttention, DeformableAttention, FocusedLinearAttention, 
+                         GFM, EMAAttention, LSConv)
