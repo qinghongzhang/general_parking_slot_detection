@@ -449,7 +449,7 @@ class EMAAttention(nn.Module):
     """指数移动平均注意力模块 (Exponential Moving Average Attention)
     通过指数移动平均来捕捉长期依赖关系，适用于时序特征或需要累积历史信息的场景
     """
-    def __init__(self, in_channels, num_heads=8, dropout_rate=0.1, decay=0.99):
+    def __init__(self, in_channels, num_heads=4, dropout_rate=0.1, decay=0.99):
         super().__init__()
         self.in_channels = in_channels
         self.num_heads = num_heads
@@ -505,11 +505,12 @@ class EMAAttention(nn.Module):
         if self.training:
             # 使用torch.no_grad()避免构建计算图，防止反向传播时的错误
             with torch.no_grad():
-                # 对每个样本独立更新EMA
-                for i in range(batch_size):
-                    self.ema_key = self.decay * self.ema_key + (1 - self.decay) * k_mean[i:i+1]
-                    self.ema_value = self.decay * self.ema_value + (1 - self.decay) * v_mean[i:i+1]
-                    self.ema_count = self.decay * self.ema_count + (1 - self.decay) * 1.0
+                # 批量更新EMA，使用均值
+                batch_k_mean = k_mean.mean(dim=0, keepdim=True)
+                batch_v_mean = v_mean.mean(dim=0, keepdim=True)
+                self.ema_key = self.decay * self.ema_key + (1 - self.decay) * batch_k_mean
+                self.ema_value = self.decay * self.ema_value + (1 - self.decay) * batch_v_mean
+                self.ema_count = self.decay * self.ema_count + (1 - self.decay) * batch_size
         
         # 标准化EMA值
         ema_key_normalized = self.ema_key / self.ema_count

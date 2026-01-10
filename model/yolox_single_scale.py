@@ -91,11 +91,11 @@ class YOLOPAFPN(nn.Module):
         # 从params获取各组件注意力开关，如果没有则使用函数参数默认值
         # 强制使用传入的参数值，不进行额外的getattr获取
         self.use_backbone_attention = use_backbone_attention
+        self.use_neck_attention = use_neck_attention
+        Conv = DWConv if depthwise else BaseConv
         
-        # 在__init__中初始化CBAM注意力模块，而不是在forward中动态创建
-        # 这样thop.profile才能正确计算参数
+        # 添加注意力模块到backbone输出
         if self.use_backbone_attention:
-            # 根据配置的in_channels初始化注意力模块
             scaled_channels = [int(c * width) for c in in_channels]
             if self.attention_type == 'cbam':
                 self.cbam_x2 = CBAMAttention(scaled_channels[0])  # 对应dark3输出
@@ -290,90 +290,49 @@ class YOLOPAFPN(nn.Module):
 
 
 class YOLOXHead(nn.Module):
-    def __init__(
-        self,
-        params,
-        num_classes,
-        head_width=1.0,
-        yolo_width=1.0,
-        in_channels=[256, 512, 1024],
-        act="silu",
-        depthwise=False,
-        use_cam=False,
-        attention_type='ema',  # 将默认注意力类型改为'ema'
-        use_head_attention=False,      # 独立控制head注意力机制
-        use_cls_attention=False,       # 独立控制分类分支注意力机制
-        use_reg_attention=False,       # 独立控制回归分支注意力机制
-    ):
-        """
-        Args:
-            act (str): activation type of conv. Defalut value: "silu".
-            depthwise (bool): whether apply depthwise conv in conv branch. Defalut value: False.
-            use_head_attention (bool): whether to use attention in head, global control switch
-            use_cls_attention (bool): whether to use attention in classification branch
-            use_reg_attention (bool): whether to use attention in regression branch
-        """
+    def __init__(self, params, num_classes, in_channels, head_width, yolo_width, act, depthwise, **kwargs):
         super().__init__()
-        self.params = params
         self.n_anchors = 1
-        self.num_classes = num_classes
-        self.in_channels = in_channels
-        self.use_cam = use_cam
-        self.attention_type = attention_type
-        # 强制使用传入的参数值，不进行额外的getattr获取
-        self.use_head_attention = use_head_attention
-        self.use_cls_attention = use_cls_attention
-        self.use_reg_attention = use_reg_attention
-        Conv = DWConv if depthwise else BaseConv
-        
-        # 添加CBAM注意力模块到分类和回归分支
-        self.cls_attention = None
-        self.reg_attention = None
-        # 如果use_head_attention为True，或者use_cls_attention为True，则添加分类分支注意力
-        if (self.use_head_attention or self.use_cls_attention):
-            if self.attention_type == 'cbam':
-                self.cls_attention = CBAMAttention(int(256 * head_width))
-            elif self.attention_type == 'ema':
-                self.cls_attention = EMAAttention(int(256 * head_width))
-        # 如果use_head_attention为True，或者use_reg_attention为True，则添加回归分支注意力
-        if (self.use_head_attention or self.use_reg_attention):
-            if self.attention_type == 'cbam':
-                self.reg_attention = CBAMAttention(int(256 * head_width))
-            elif self.attention_type == 'ema':
-                self.reg_attention = EMAAttention(int(256 * head_width))
+        self.params = params
+        self.use_cam = kwargs.get('use_cam', False)
+        self.attention_type = kwargs.get('attention_type', 'ema')
+        self.use_head_attention = kwargs.get('use_head_attention', False)
+        self.use_cls_attention = kwargs.get('use_cls_attention', False)
+        self.use_reg_attention = kwargs.get('use_reg_attention', False)
 
-        self.cls_convs = nn.Sequential(*[
-            Conv(
+        self.in_channels = in_channels
+        self.cls_convs = nn.Sequential(
+            BaseConv(
                 in_channels=int(256 * head_width),
                 out_channels=int(256 * head_width),
                 ksize=3,
                 stride=1,
                 act=act,
             ),
-            Conv(
+            BaseConv(
                 in_channels=int(256 * head_width),
                 out_channels=int(256 * head_width),
                 ksize=3,
                 stride=1,
                 act=act,
             ),
-        ])
-        self.reg_convs = nn.Sequential(*[
-            Conv(
+        )
+        self.reg_convs = nn.Sequential(
+            BaseConv(
                 in_channels=int(256 * head_width),
                 out_channels=int(256 * head_width),
                 ksize=3,
                 stride=1,
                 act=act,
             ),
-            Conv(
+            BaseConv(
                 in_channels=int(256 * head_width),
                 out_channels=int(256 * head_width),
                 ksize=3,
                 stride=1,
                 act=act,
             ),
-        ])
+        )
         self.entryline_preds = nn.Conv2d(
             in_channels=int(256 * head_width),
             out_channels=2,
@@ -416,6 +375,24 @@ class YOLOXHead(nn.Module):
             stride=1,
             act=act,
         )
+        
+        # 初始化分类注意力模块
+        if self.use_cam and (self.use_head_attention or self.use_cls_attention):
+            if self.attention_type == 'cbam':
+                self.cls_attention = CBAMAttention(int(256 * head_width))
+            elif self.attention_type == 'ema':
+                self.cls_attention = EMAAttention(int(256 * head_width))
+        else:
+            self.cls_attention = None
+        
+        # 初始化回归注意力模块
+        if self.use_cam and (self.use_head_attention or self.use_reg_attention):
+            if self.attention_type == 'cbam':
+                self.reg_attention = CBAMAttention(int(256 * head_width))
+            elif self.attention_type == 'ema':
+                self.reg_attention = EMAAttention(int(256 * head_width))
+        else:
+            self.reg_attention = None
 
     def initialize_biases(self, prior_prob):
 
@@ -453,15 +430,6 @@ class YOLOXHead(nn.Module):
         cls_feat = self.cls_convs(cls_x)
         # 应用分类注意力
         if self.use_head_attention or self.use_cls_attention:
-            # 确保分类注意力模块存在
-            if not hasattr(self, 'cls_attention') or self.cls_attention is None:
-                print(f"Warning: cls_attention not found, creating it with channels={cls_feat.shape[1]}")
-                if self.attention_type == 'cbam':
-                    # 确保在当前设备上创建注意力模块（自动匹配特征图所在设备）
-                    self.cls_attention = CBAMAttention(cls_feat.shape[1]).to(cls_feat.device)
-                elif self.attention_type == 'ema':
-                    self.cls_attention = EMAAttention(cls_feat.shape[1]).to(cls_feat.device)
-            
             if hasattr(self, 'cls_attention') and self.cls_attention is not None:
                 cls_feat = self.cls_attention(cls_feat)
         entryline_output = self.entryline_preds(cls_feat)  # 2 channel
@@ -470,15 +438,6 @@ class YOLOXHead(nn.Module):
         reg_feat = self.reg_convs(reg_x)
         # 应用回归注意力
         if self.use_head_attention or self.use_reg_attention:
-            # 确保回归注意力模块存在
-            if not hasattr(self, 'reg_attention') or self.reg_attention is None:
-                print(f"Warning: reg_attention not found, creating it with channels={reg_feat.shape[1]}")
-                if self.attention_type == 'cbam':
-                    # 确保在当前设备上创建注意力模块（自动匹配特征图所在设备）
-                    self.reg_attention = CBAMAttention(reg_feat.shape[1]).to(reg_feat.device)
-                elif self.attention_type == 'ema':
-                    self.reg_attention = EMAAttention(reg_feat.shape[1]).to(reg_feat.device)
-            
             if hasattr(self, 'reg_attention') and self.reg_attention is not None:
                 reg_feat = self.reg_attention(reg_feat)
         position_output = self.reg_preds(reg_feat)  # 2 channel
@@ -584,6 +543,7 @@ def get_model(params):
     # params.use_reg_attention = True
     
     # 确保在初始化时正确传递注意力相关参数
+    # backbone固定使用EMA注意力
     backbone = YOLOPAFPN(params,
                          params.in_dim,
                          params.yolo_depth,
@@ -593,10 +553,11 @@ def get_model(params):
                          depthwise=params.dwconv,
                          expand_ratio=params.expand_ratio,
                          use_cam=params.use_cam,
-                         attention_type=params.attention_type,  # 使用params中配置的注意力类型
+                         attention_type='ema',  # backbone固定使用EMA注意力
                          use_backbone_attention=params.use_backbone_attention,
                          use_neck_attention=params.use_neck_attention,
                          use_lsconv=params.use_lsconv)  # 传递use_lsconv参数
+    # head固定使用CBAM注意力机制
     head = YOLOXHead(params,
                      params.yolox_params['num_classes'],
                      in_channels=params.in_channels,
@@ -605,7 +566,7 @@ def get_model(params):
                      act=params.yolo_act,
                      depthwise=params.dwconv,
                      use_cam=params.use_cam,
-                     attention_type=params.attention_type,  # 使用params中配置的注意力类型
+                     attention_type='cbam',  # head固定使用CBAM注意力
                      use_head_attention=params.use_head_attention,
                      use_cls_attention=params.use_cls_attention,
                      use_reg_attention=params.use_reg_attention)
