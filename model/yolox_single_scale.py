@@ -576,6 +576,10 @@ def get_model(params):
     # params.use_reg_attention = True
     
     # 确保在初始化时正确传递注意力相关参数
+    # 从params中获取分别的注意力类型参数，如果没有则使用默认值
+    params.backbone_attention_type = getattr(params, 'backbone_attention_type', params.attention_type)
+    params.head_attention_type = getattr(params, 'head_attention_type', params.attention_type)
+    
     backbone = YOLOPAFPN(params,
                          params.in_dim,
                          params.yolo_depth,
@@ -585,7 +589,7 @@ def get_model(params):
                          depthwise=params.dwconv,
                          expand_ratio=params.expand_ratio,
                          use_cam=params.use_cam,
-                         attention_type=params.attention_type,  # 使用params中配置的注意力类型
+                         attention_type=params.backbone_attention_type,  # backbone/neck使用的注意力类型
                          use_backbone_attention=params.use_backbone_attention,
                          use_neck_attention=params.use_neck_attention)
     head = YOLOXHead(params,
@@ -596,7 +600,7 @@ def get_model(params):
                      act=params.yolo_act,
                      depthwise=params.dwconv,
                      use_cam=params.use_cam,
-                     attention_type=params.attention_type,  # 使用params中配置的注意力类型
+                     attention_type=params.head_attention_type,  # head使用的注意力类型
                      use_head_attention=params.use_head_attention,
                      use_cls_attention=params.use_cls_attention,
                      use_reg_attention=params.use_reg_attention)
