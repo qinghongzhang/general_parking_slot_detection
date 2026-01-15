@@ -119,5 +119,6 @@
     "without_exp": true,
     "img_type": "jpg",
     "occupied_mode": true,
-    "direction_rectangle": false
+    "direction_rectangle": false,
+    "use_simam": true
 }

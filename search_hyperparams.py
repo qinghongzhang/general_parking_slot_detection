@@ -129,9 +129,9 @@ def experiment():
         # param_pool_dict['net_type'] = ['psdet']
         # param_pool_dict['upsample_type'] = ['bilinear']
         n_gpus = 1
-        param_pool_dict['train_batch_size'] = [64*n_gpus]
+        param_pool_dict['train_batch_size'] = [32*n_gpus]
         # param_pool_dict['train_batch_size'] = [8*n_gpus]
-        param_pool_dict['eval_batch_size'] = [64*n_gpus]
+        param_pool_dict['eval_batch_size'] = [32*n_gpus]
         param_pool_dict['num_workers'] = [4*n_gpus]
         param_pool_dict['in_dim'] = [1] # default 1: gray
         # param_pool_dict['yolo_depth'] = [1]

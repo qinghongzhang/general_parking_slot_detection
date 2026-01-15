@@ -575,3 +575,36 @@ class EMAAttention(nn.Module):
         output = output + x_original
         
         return output
+
+
+class SimAM(nn.Module):
+    """SimAM: A Simple, Parameter-Free Attention Module"""
+    def __init__(self, in_channels, e_lambda=1e-4):
+        super().__init__()
+        self.in_channels = in_channels
+        self.e_lambda = e_lambda
+        self.act = nn.Sigmoid()
+    
+    def forward(self, x):
+        # x: (B, C, H, W)
+        b, c, h, w = x.size()
+        
+        # 计算特征图的均值和方差
+        # 沿通道维度计算每个空间位置的均值
+        mean = x.mean(dim=1, keepdim=True)  # (B, 1, H, W)
+        
+        # 计算特征图与均值的差的平方
+        sqr_diff = (x - mean).pow(2)  # (B, C, H, W)
+        
+        # 计算注意力权重
+        # 沿通道维度求和
+        sum_sqr_diff = sqr_diff.sum(dim=1, keepdim=True)  # (B, 1, H, W)
+        
+        # 计算空间注意力权重
+        # 公式：attention = 1 / (1 + sum_sqr_diff / (h*w*e_lambda))
+        attention = 1.0 / (1.0 + sum_sqr_diff / (h * w * self.e_lambda))  # (B, 1, H, W)
+        
+        # 应用注意力权重
+        out = x * attention.expand_as(x)  # (B, C, H, W)
+        
+        return out

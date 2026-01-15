@@ -8,7 +8,8 @@ from model.utils import CSPDarknet as dark
 from model.utils import CSPDarknet
 from model.lightnet import light
 from model.lightres import lightres
-from model.attention import CBAMAttention, CSPLayerWithAttention, EMAAttention
+# 更新导入语句，确保SimAM被正确导入
+from .attention import CBAMAttention, CSPLayerWithAttention, EMAAttention, SimAM
 
 
 class YOLOX(nn.Module):
@@ -297,6 +298,7 @@ class YOLOXHead(nn.Module):
         use_head_attention=False,      # 独立控制head注意力机制
         use_cls_attention=False,       # 独立控制分类分支注意力机制
         use_reg_attention=False,       # 独立控制回归分支注意力机制
+        use_simam=False,               # 是否使用SimAM注意力
     ):
         """
         Args:
@@ -305,6 +307,7 @@ class YOLOXHead(nn.Module):
             use_head_attention (bool): whether to use attention in head, global control switch
             use_cls_attention (bool): whether to use attention in classification branch
             use_reg_attention (bool): whether to use attention in regression branch
+            use_simam (bool): whether to use SimAM attention before prediction convolutions
         """
         super().__init__()
         self.params = params
@@ -317,6 +320,7 @@ class YOLOXHead(nn.Module):
         self.use_head_attention = use_head_attention
         self.use_cls_attention = use_cls_attention
         self.use_reg_attention = use_reg_attention
+        self.use_simam = use_simam
         Conv = DWConv if depthwise else BaseConv
         
         # 添加CBAM注意力模块到分类和回归分支
@@ -334,6 +338,11 @@ class YOLOXHead(nn.Module):
                 self.reg_attention = CBAMAttention(int(256 * head_width))
             elif self.attention_type == 'ema':
                 self.reg_attention = EMAAttention(int(256 * head_width))
+        
+        # 添加SimAM注意力模块
+        self.simam = None
+        if self.use_simam:
+            self.simam = SimAM(int(256 * head_width))
 
         self.cls_convs = nn.Sequential(*[
             Conv(
@@ -440,6 +449,11 @@ class YOLOXHead(nn.Module):
     def forward(self, x):
 
         x = self.stems(x)
+        
+        # 在预测卷积之前应用SimAM注意力
+        if self.use_simam:
+            x = self.simam(x)
+            
         cls_x = x
         reg_x = x
 
@@ -448,15 +462,12 @@ class YOLOXHead(nn.Module):
         if self.use_head_attention or self.use_cls_attention:
             # 确保分类注意力模块存在
             if not hasattr(self, 'cls_attention') or self.cls_attention is None:
-                print(f"Warning: cls_attention not found, creating it with channels={cls_feat.shape[1]}")
+                # 如果注意力模块不存在，创建一个默认的
                 if self.attention_type == 'cbam':
-                    # 确保在当前设备上创建注意力模块（自动匹配特征图所在设备）
-                    self.cls_attention = CBAMAttention(cls_feat.shape[1]).to(cls_feat.device)
+                    self.cls_attention = CBAMAttention(cls_feat.shape[1])
                 elif self.attention_type == 'ema':
-                    self.cls_attention = EMAAttention(cls_feat.shape[1]).to(cls_feat.device)
-            
-            if hasattr(self, 'cls_attention') and self.cls_attention is not None:
-                cls_feat = self.cls_attention(cls_feat)
+                    self.cls_attention = EMAAttention(cls_feat.shape[1])
+            cls_feat = self.cls_attention(cls_feat)
         entryline_output = self.entryline_preds(cls_feat)  # 2 channel
         sepline_output = self.sepline_preds(cls_feat)  # 2 channel
 
@@ -599,7 +610,8 @@ def get_model(params):
                      attention_type=params.attention_type,  # 使用params中配置的注意力类型
                      use_head_attention=params.use_head_attention,
                      use_cls_attention=params.use_cls_attention,
-                     use_reg_attention=params.use_reg_attention)
+                     use_reg_attention=params.use_reg_attention,
+                     use_simam=params.use_simam)  # 传递SimAM参数
     model = YOLOX(backbone, head)
 
     model.apply(init_yolo)
