@@ -263,13 +263,15 @@ if __name__ == '__main__':
     params.use_cam = True
     # 组件级开关：根据需要选择启用的位置
     params.use_backbone_attention = False    # 不在backbone使用注意力
-    params.use_neck_attention = True     # 不在neck使用注意力
+    params.use_neck_attention = True     # 在neck使用注意力，使用默认的attention_type='ema'
     params.use_head_attention = True       # 在head部分使用注意力
     # Head内部分支开关
     params.use_cls_attention = True        # 在分类分支使用注意力
     params.use_reg_attention = True        # 在回归分支使用注意力
     # 注意力类型：默认已经是'ema'，如果需要可以显式设置
-    params.attention_type = 'ema'
+    params.attention_type = 'ema'  # Neck部分使用EMA注意力
+    # Head部分使用ECA注意力
+    params.head_attention_type = 'eca'
     
     # model
     model = net.fetch_net(params)

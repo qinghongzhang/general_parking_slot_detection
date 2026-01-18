@@ -8,7 +8,7 @@ from model.utils import CSPDarknet as dark
 from model.utils import CSPDarknet
 from model.lightnet import light
 from model.lightres import lightres
-from model.attention import CBAMAttention, CSPLayerWithAttention, EMAAttention
+from model.attention import CBAMAttention, CSPLayerWithAttention, EMAAttention, ECAAttention
 
 
 class YOLOX(nn.Module):
@@ -328,12 +328,16 @@ class YOLOXHead(nn.Module):
                 self.cls_attention = CBAMAttention(int(256 * head_width))
             elif self.attention_type == 'ema':
                 self.cls_attention = EMAAttention(int(256 * head_width))
+            elif self.attention_type == 'eca':
+                self.cls_attention = ECAAttention(int(256 * head_width))
         # 如果use_head_attention为True，或者use_reg_attention为True，则添加回归分支注意力
         if (self.use_head_attention or self.use_reg_attention):
             if self.attention_type == 'cbam':
                 self.reg_attention = CBAMAttention(int(256 * head_width))
             elif self.attention_type == 'ema':
                 self.reg_attention = EMAAttention(int(256 * head_width))
+            elif self.attention_type == 'eca':
+                self.reg_attention = ECAAttention(int(256 * head_width))
 
         self.cls_convs = nn.Sequential(*[
             Conv(
@@ -454,6 +458,8 @@ class YOLOXHead(nn.Module):
                     self.cls_attention = CBAMAttention(cls_feat.shape[1]).to(cls_feat.device)
                 elif self.attention_type == 'ema':
                     self.cls_attention = EMAAttention(cls_feat.shape[1]).to(cls_feat.device)
+                elif self.attention_type == 'eca':
+                    self.cls_attention = ECAAttention(cls_feat.shape[1]).to(cls_feat.device)
             
             if hasattr(self, 'cls_attention') and self.cls_attention is not None:
                 cls_feat = self.cls_attention(cls_feat)
@@ -471,6 +477,8 @@ class YOLOXHead(nn.Module):
                     self.reg_attention = CBAMAttention(reg_feat.shape[1]).to(reg_feat.device)
                 elif self.attention_type == 'ema':
                     self.reg_attention = EMAAttention(reg_feat.shape[1]).to(reg_feat.device)
+                elif self.attention_type == 'eca':
+                    self.reg_attention = ECAAttention(reg_feat.shape[1]).to(reg_feat.device)
             
             if hasattr(self, 'reg_attention') and self.reg_attention is not None:
                 reg_feat = self.reg_attention(reg_feat)
@@ -596,7 +604,7 @@ def get_model(params):
                      act=params.yolo_act,
                      depthwise=params.dwconv,
                      use_cam=params.use_cam,
-                     attention_type=params.attention_type,  # 使用params中配置的注意力类型
+                     attention_type=getattr(params, 'head_attention_type', params.attention_type),  # 使用head专用注意力类型，如果没有则使用默认类型
                      use_head_attention=params.use_head_attention,
                      use_cls_attention=params.use_cls_attention,
                      use_reg_attention=params.use_reg_attention)

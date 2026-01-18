@@ -76,7 +76,7 @@ class CBAMAttention(nn.Module):
 
 
 class ECAAttention(nn.Module):
-    """Efficient Channel Attention"""
+    """ECA注意力机制"""
     def __init__(self, in_channels, gamma=2, b=1):
         super().__init__()
         t = int(abs((math.log2(in_channels) + b) / gamma))
@@ -87,8 +87,9 @@ class ECAAttention(nn.Module):
         self.sigmoid = nn.Sigmoid()
     
     def forward(self, x):
-        y = self.avg_pool(x).squeeze(-1).squeeze(-1).unsqueeze(1)
-        y = self.conv(y).unsqueeze(-1).unsqueeze(-1)
+        b, c, h, w = x.size()
+        y = self.avg_pool(x).view(b, 1, c)  # [batch_size, 1, channels]
+        y = self.conv(y).view(b, c, 1, 1)  # [batch_size, channels, 1, 1]
         y = self.sigmoid(y)
         return x * y
 
